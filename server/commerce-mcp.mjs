@@ -1,6 +1,9 @@
 // Horizonte Commerce: UM servidor central MCP + API HTTP para o jogo.
 // Somente 127.0.0.1, sem pagamentos reais ou acesso remoto.
 import http from 'node:http';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
@@ -10,6 +13,7 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { createCommerce, COMMERCE_PORT } from './commerce-domain.mjs';
 import { createAgentMemory } from './agent-memory.mjs';
 import { createAttendantService } from './commerce-attendant.mjs';
+import { createSwarmEngine } from './swarm-engine.mjs';
 
 export const ALLOWED_ORIGINS = new Set([
   'http://127.0.0.1:5173', 'http://localhost:5173',
@@ -152,6 +156,17 @@ async function generateAgentDialogue(payload) {
     {status:res.status===429?429:502});
   return res.json();
 }
+async function converseWithGeminiLive(payload) {
+  const res=await fetch('http://127.0.0.1:4174/api/agents/converse',{
+    method:'POST',
+    headers:{ Origin:'http://127.0.0.1:5173',
+      'Content-Type':'application/json' },
+    body:JSON.stringify(payload),signal:AbortSignal.timeout(18000)
+  });
+  if(!res.ok)throw Object.assign(new Error('Gemini 3.8 Live indisponível.'),
+    {status:res.status===429?429:502});
+  return res.json();
+}
 async function interpretWithGemini(message) {
   const response = await fetch('http://127.0.0.1:4174/api/attendant/parse', {
     method: 'POST',
@@ -162,10 +177,62 @@ async function interpretWithGemini(message) {
   if (!response.ok) throw new Error('Gemini indisponível');
   return response.json();
 }
+const SWARM_HISTORY_FILE = path.join(process.env.LOCALAPPDATA ||
+  path.join(os.homedir(), '.horizonte-play'), 'HorizontePlay', 'swarm-history-v1.json');
+
+function createSwarmHistory(file = SWARM_HISTORY_FILE) {
+  let entries = [];
+  if (fs.existsSync(file)) {
+    try {
+      const raw = JSON.parse(fs.readFileSync(file, 'utf8'));
+      if (Array.isArray(raw?.entries)) entries = raw.entries.slice(-500);
+    } catch { /* inicia limpo */ }
+  }
+  function append(item) {
+    const entry = {
+      id: item.id || ('hist-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)),
+      fromId: String(item.fromId || '').slice(0, 40),
+      fromName: String(item.fromName || '').slice(0, 40),
+      toId: String(item.toId || '').slice(0, 40),
+      toName: String(item.toName || '').slice(0, 40),
+      text: String(item.text || '').slice(0, 260),
+      voiceName: String(item.voiceName || '').slice(0, 24),
+      model: String(item.model || '').slice(0, 60),
+      mentions: Array.isArray(item.mentions) ? item.mentions.slice(0, 8) : [],
+      buildProposal: item.buildProposal || null,
+      when: item.when || new Date().toISOString()
+    };
+    entries.push(entry);
+    if (entries.length > 500) entries = entries.slice(-500);
+    try {
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, JSON.stringify({ version: 1, entries }, null, 2), { mode: 0o600 });
+    } catch { /* segue em memória */ }
+    return entry;
+  }
+  return {
+    append,
+    list: (limit = 200, agentFilter = '') => {
+      const filtered = agentFilter
+        ? entries.filter(e => e.fromId === agentFilter || e.toId === agentFilter ||
+            (Array.isArray(e.mentions) && e.mentions.includes(agentFilter)))
+        : entries;
+      return filtered.slice(-Math.max(1, Math.min(500, limit)));
+    }
+  };
+}
+
 export function createCommerceHandler(store, {
   allowedHosts = VALID_HOSTS, interpreter = interpretWithGemini,
-  memory = createAgentMemory(), dialogueService = generateAgentDialogue
+  memory = createAgentMemory(), dialogueService = generateAgentDialogue,
+  liveConverseService = converseWithGeminiLive,
+  swarmHistory = createSwarmHistory(),
+  swarmEngine = null
 } = {}) {
+  const engine = swarmEngine || createSwarmEngine({
+    persist: false,
+    converseService: liveConverseService
+  });
   const attendant = createAttendantService(
     (name, args) => invokeCommerceTool(store, name, args), { interpreter });
   return async function handle(req, res) {
@@ -269,6 +336,104 @@ export function createCommerceHandler(store, {
         return sendJson(res,200,{text:reply.text,mode:'gemini',
           memorySaved:true},allowed);
       }
+      if(url.pathname==='/api/agents/converse'&&req.method==='POST'){
+        const body=await readJson(req,4096);
+        const validId=id=>typeof id==='string'&&/^[a-z0-9:_-]{2,40}$/i.test(id);
+        if(!validId(body.agentId)||!validId(body.recipientId)||
+           body.agentId===body.recipientId)
+          return sendJson(res,400,{error:'Agentes inválidos.'},allowed);
+        const old=memory.recall(body.agentId,6).map(item=>item.text);
+        const reply=await liveConverseService({
+          agentId:body.agentId,
+          agentName:String(body.agentName||body.agentId).slice(0,40),
+          agentRole:String(body.agentRole||'Agente MCF').slice(0,80),
+          recipientId:body.recipientId,
+          recipientName:String(body.recipientName||body.recipientId).slice(0,40),
+          topic:String(body.topic||'colaboração no mundo 3D').slice(0,140),
+          context:String(body.context||'').slice(0,500),
+          memory:old,
+          canBuild:Boolean(body.canBuild),
+          voiceName:typeof body.voiceName==='string'?body.voiceName:'Kore',
+          withAudio:body.withAudio!==false
+        });
+        if(!reply||typeof reply.text!=='string'||!reply.text.trim())
+          return sendJson(res,502,{error:'Fala inválida do Gemini Native Audio.'},allowed);
+        memory.append(body.agentId,{
+          kind:'swarm',
+          id:'swarm-'+Date.now().toString(36),
+          text:reply.text.slice(0,220),
+          partner:body.recipientId
+        });
+        swarmHistory.append({
+          fromId:body.agentId,
+          fromName:String(body.agentName||body.agentId).slice(0,40),
+          toId:body.recipientId,
+          toName:String(body.recipientName||body.recipientId).slice(0,40),
+          text:reply.text.slice(0,220),
+          voiceName:reply.voiceName||body.voiceName||'Kore',
+          model:reply.model||'gemini-2.5-flash-native-audio-latest',
+          mentions:Array.isArray(body.mentions)?body.mentions:[],
+          buildProposal:reply.buildProposal||null
+        });
+        return sendJson(res,200,{
+          text:reply.text.slice(0,220),
+          audioBase64:reply.audioBase64||null,
+          sampleRate:reply.sampleRate||24000,
+          voiceName:reply.voiceName||body.voiceName||'Kore',
+          buildProposal:reply.buildProposal||null,
+          mode:reply.mode||'gemini-2.5-native-audio',
+          model:reply.model||'gemini-2.5-flash-native-audio-latest',
+          memorySaved:true
+        },allowed);
+      }
+      if(url.pathname==='/api/agents/history'&&req.method==='GET'){
+        const limit=Number.parseInt(url.searchParams.get('limit')||'200',10)||200;
+        const agent=url.searchParams.get('agent')||'';
+        return sendJson(res,200,{entries:swarmHistory.list(limit,agent)},allowed);
+      }
+      if(url.pathname==='/api/agents/history'&&req.method==='POST'){
+        const body=await readJson(req,2048);
+        if(!body||typeof body.text!=='string'||!body.text.trim())
+          return sendJson(res,400,{error:'Mensagem inválida.'},allowed);
+        const saved=swarmHistory.append(body);
+        return sendJson(res,201,{entry:saved},allowed);
+      }
+      if(url.pathname==='/api/social/feed'&&req.method==='GET'){
+        const limit=Number.parseInt(url.searchParams.get('limit')||'120',10)||120;
+        const agent=url.searchParams.get('agent')||'';
+        return sendJson(res,200,engine.getState({limit,agent}),allowed);
+      }
+      if(url.pathname==='/api/social/post'&&req.method==='POST'){
+        const body=await readJson(req,2048);
+        const post=engine.createUserPost(body||{});
+        return sendJson(res,201,{post},allowed);
+      }
+      if(url.pathname==='/api/social/like'&&req.method==='POST'){
+        const body=await readJson(req,512);
+        const post=engine.toggleLike(body?.postId,body?.actorId||'usuario');
+        return sendJson(res,200,{post},allowed);
+      }
+      if(url.pathname==='/api/social/tick'&&req.method==='POST'){
+        engine.tick();
+        return sendJson(res,200,{ok:true},allowed);
+      }
+      if(url.pathname==='/api/social/orchestrate'&&req.method==='POST'){
+        const body=await readJson(req,1024).catch(()=>({}));
+        engine.orchestrate(typeof body?.directive==='string'?body.directive:'')?.catch(()=>{});
+        return sendJson(res,200,{ok:true,orchestrator:'mcf-gemini'},allowed);
+      }
+      if(url.pathname==='/api/social/reset'&&req.method==='POST'){
+        return sendJson(res,200,engine.resetBlankWorld(),allowed);
+      }
+      if(url.pathname==='/api/social/world'&&req.method==='GET'){
+        return sendJson(res,200,engine.getWorld(),allowed);
+      }
+      const audioMatch=url.pathname.match(/^\/api\/social\/audio\/([a-z0-9-]+)$/i);
+      if(audioMatch&&req.method==='GET'){
+        const audio=engine.getAudio(audioMatch[1]);
+        if(!audio)return sendJson(res,404,{error:'Áudio expirado ou indisponível.'},allowed);
+        return sendJson(res,200,audio,allowed);
+      }
       // Gateway multiagente somente leitura, executado por ferramenta MCP real.
       // Não expõe criação, compras ou reposição para agentes autônomos.
       const networkRoute = url.pathname.match(
@@ -298,10 +463,17 @@ export function createCommerceHandler(store, {
   };
 }
 export function startCommerceServer(store = createCommerce(), port = COMMERCE_PORT) {
-  const server = http.createServer(createCommerceHandler(store));
+  const swarmEngine = createSwarmEngine({
+    persist: true,
+    converseService: converseWithGeminiLive,
+    tickMs: 14000,
+    maxParallel: 2
+  });
+  swarmEngine.start();
+  const server = http.createServer(createCommerceHandler(store, { swarmEngine }));
   server.listen(port, '127.0.0.1', () =>
     console.log('HORIZONTE_COMMERCE_READY http://127.0.0.1:' + port +
-      ' MCP=/mcp data=local'));
+      ' MCP=/mcp swarm24h=on data=local'));
   return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

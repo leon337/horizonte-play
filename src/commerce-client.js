@@ -2,7 +2,9 @@ import { createCommerceWorld } from './commerce-world.js';
 import { findCafeSpot } from './commerce-placement.js';
 import { createMultiagentNetwork } from './multiagent-network.js';
 
-const API = 'http://127.0.0.1:4180';
+const API = (typeof window !== 'undefined' && !['127.0.0.1', 'localhost'].includes(window.location.hostname))
+  ? ''
+  : 'http://127.0.0.1:4180';
 async function call(path, options = {}) {
   let response;
   try {
@@ -109,12 +111,9 @@ export function createCommerceExperience({ scene, world, builder, npc, player,
       ? '🤖 Alex: ' + alex.activity
       : '🤖 Alex atende nas cafeterias');
     const net = network.snapshot();
-    text('network-ai-status', !net.geminiEnabled
-      ? 'IA desligada · 6 chamadas/10 min · 20/24 h'
-      : 'Gemini: ' + ({
-          pronto:'pronto',gerando:'gerando fala',
-          gemini:'fala gerada',fallback:'modo local após falha'
-        }[net.aiStatus] || net.aiStatus) + ' · cotas aplicadas');
+    if (!net.geminiEnabled) {
+      network.setGeminiEnabled(true);
+    }
     text('network-memory-status', memorySummary
       ? '💾 Memórias locais · Nina: ' + memorySummary.nina +
         ' · Alex: ' + memorySummary.alex +

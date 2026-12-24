@@ -5,12 +5,12 @@ import path from 'node:path';
 
 const defaultPath = path.join(process.env.LOCALAPPDATA ||
   path.join(os.homedir(), '.horizonte-play'), 'HorizontePlay', 'agent-memory-v1.json');
-const AGENT_ID = /^(nina|alex:cafe-\d{1,8})$/;
+const AGENT_ID = /^(nina|alex:cafe-\d{1,8}|mcf-[a-z0-9-]{2,32})$/;
 const SHOP_ID = /^cafe-\d{1,8}$/;
 const MAX_ENTRIES = 30;
 const safe = (value, max) => typeof value === 'string'
   ? value.replace(/[\x00-\x1f\x7f]/g, ' ').trim().slice(0,max) : '';
-const goodEntry = item => item && ['dialogue','mission'].includes(item.kind) &&
+const goodEntry = item => item && ['dialogue','mission','swarm'].includes(item.kind) &&
   typeof item.text === 'string' && item.text.length <= 240 &&
   typeof item.id === 'string' && item.id.length <= 100 &&
   typeof item.when === 'string';
@@ -52,7 +52,7 @@ export function createAgentMemory({file = defaultPath, persist = true} = {}) {
   }
   function append(id,{kind,id:entryId,text,partner=''}={}){
     validateAgent(id);
-    if(!['dialogue','mission'].includes(kind) || !safe(entryId,100) ||
+    if(!['dialogue','mission','swarm'].includes(kind) || !safe(entryId,100) ||
         !safe(text,240)) throw Object.assign(
       new Error('Memória inválida.'),{status:400});
     const previous=JSON.stringify(state);

@@ -1,4 +1,6 @@
-const BRIDGE = 'http://127.0.0.1:4174';
+const BRIDGE = (typeof window !== 'undefined' && !['127.0.0.1', 'localhost'].includes(window.location.hostname))
+  ? ''
+  : 'http://127.0.0.1:4174';
 const VOICE = 'Kore';
 const MAX_SESSION_MS = 5 * 60 * 1000;
 const MODEL = 'gemini-3.8-live';
