@@ -8,6 +8,7 @@ import { createCommerceExperience } from './commerce-client.js';
 import { createGeminiLive } from './npc-live.js';
 import { createPlayground } from './playground.js';
 import { createBuildingSystem, BLOCK_COLORS } from './building.js';
+import { createSocialExperience } from './social-ui.js';
 import { heightAt, insideWorld, distanceToLake, LAKE, LAKE_LEVEL, SWIM_SURFACE_OFFSET, isSwimmingAt, clampSwimFeet, isFullySubmerged } from './terrain.js';
 import './style.css';
 
@@ -29,13 +30,23 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 viewport.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const world = createWorld(scene);
-const scenery = createPlayground(scene);
-world.colliders.push(...scenery.colliders);
+const world = createWorld(scene, { blankCanvas: true });
 const avatar = createAvatar(scene);
-const builder = createBuildingSystem(scene, world.colliders);
+const builder = createBuildingSystem(scene, world.colliders, { restoreSaved: false });
 const npc = createNPC(scene, world.colliders, builder.colliders);
 world.colliders.push(npc.collider);
+const swarm = createSocialExperience({
+  scene,
+  world,
+  notify: text => showToast(text),
+  onFocus3D: (x, z) => {
+    mode = 'overview';
+    updateUI();
+    orbit.target.set(x, 1.5, z);
+    camera.position.set(x + 18, 16, z + 18);
+    orbit.update();
+  }
+});
 // Ondas ao redor do personagem quando ele está nadando.
 const swimmingRipple = new THREE.Mesh(
   new THREE.RingGeometry(0.65, 1.08, 48),
@@ -547,6 +558,7 @@ renderer.domElement.addEventListener('wheel', event => {
 if (import.meta.env.DEV) {
   window.__horizonteNPC = () => npc.getSnapshot(player);
   window.__horizonteCommerce = () => commerce.getSnapshot();
+  window.__horizonteSwarm = () => swarm.snapshot();
   window.__horizonteMotion = () => ({
     swimming: player.swimming,
     playerPosition: { x: player.x, z: player.z },
@@ -568,6 +580,7 @@ function animate() {
   world.update(elapsed, dt, camera);
   npc.update(dt, elapsed, player,
     dialogueOpen || commerce.isModalOpen() || (mode === 'play' && paused));
+  swarm.update(dt, elapsed);
   commerce.update(elapsed, mode === 'play');
   if (elapsed - lastNpcUIUpdate > 0.22) {
     lastNpcUIUpdate = elapsed;

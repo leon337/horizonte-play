@@ -79,9 +79,9 @@ function createGroundBumpTexture() {
   return texture;
 }
 
-export function createWorld(scene) {
-  scene.background = new THREE.Color('#8dcbe6');
-  scene.fog = new THREE.FogExp2('#8dcbe6', 0.0038);
+export function createWorld(scene, { blankCanvas = false } = {}) {
+  scene.background = new THREE.Color(blankCanvas ? '#dbeafe' : '#8dcbe6');
+  scene.fog = new THREE.FogExp2(blankCanvas ? '#dbeafe' : '#8dcbe6', blankCanvas ? 0.0024 : 0.0038);
 
   scene.add(new THREE.HemisphereLight('#fafbe9', '#4c7259', 1.16));
   const sunLight = new THREE.DirectionalLight('#fff1d4', 2.55);
@@ -96,6 +96,35 @@ export function createWorld(scene) {
   sunLight.shadow.camera.far = 220;
   sunLight.shadow.normalBias = 0.022;
   scene.add(sunLight);
+
+  if (blankCanvas) {
+    // Mapa em branco limpo para os agentes construírem tudo do zero.
+    const blankColliders = [];
+    const plainGeom = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 1, 1);
+    plainGeom.rotateX(-Math.PI / 2);
+    const plain = addMesh(scene, plainGeom, new THREE.MeshStandardMaterial({
+      color: '#f1f5f9', roughness: 0.94, metalness: 0.0
+    }), 0, 0, 0);
+    plain.receiveShadow = true;
+
+    const grid = new THREE.GridHelper(144, 48, '#94a3b8', '#cbd5e1');
+    grid.position.y = 0.02;
+    scene.add(grid);
+
+    return {
+      colliders: blankColliders,
+      blankCanvas: true,
+      setUnderwater() {},
+      setGraphicsQuality(level) {
+        const size = level === 'equilibrado' ? 1024 : level === 'alto' ? 2048 : 4096;
+        if (sunLight.shadow.mapSize.x !== size) {
+          sunLight.shadow.mapSize.set(size, size);
+          if (sunLight.shadow.map) { sunLight.shadow.map.dispose(); sunLight.shadow.map = null; }
+        }
+      },
+      update() {}
+    };
+  }
 
   // Relevo procedural, sem arquivos ou texturas externas.
   const terrainGeom = new THREE.PlaneGeometry(WORLD_SIZE, WORLD_SIZE, 258, 258);

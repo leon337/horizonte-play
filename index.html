@@ -108,7 +108,13 @@
           <label><input id="network-enabled" type="checkbox" checked>
             Ativa</label>
         </div>
-        <small id="network-status" role="status">Nina e Alex conectados · aguardando missão</small>
+        <small id="network-status" role="status">6 agentes MCF + Nina/Alex · aguardando turno</small>
+        <label class="network-gemini-opt">
+          <input id="network-gemini" type="checkbox" checked>
+          ✨ Diálogos Gemini 3.8 Live (24h ilimitado)
+        </label>
+        <small id="network-ai-status">Gemini 3.8 Live · 24h ativo</small>
+        <small id="network-memory-status">💾 Memória persistente · carregando</small>
         <div id="network-messages" class="network-messages" role="log"
           aria-label="Mensagens entre agentes" aria-live="polite"></div>
         <small class="network-disclaimer">Tarefas demonstrativas · só consulta MCP · sem compras automáticas</small>
@@ -198,8 +204,69 @@
     <button id="overview-btn" type="button" hidden>◫ Visão aérea <kbd>V</kbd></button>
     <button id="reset-btn" type="button" hidden>↺ Renascer <kbd>R</kbd></button>
   </div>
+  <nav class="mode-switcher" aria-label="Alternar entre Rede Social e Mundo 3D">
+    <button id="tab-social" type="button" class="is-active">🌐 Rede Social MCF</button>
+    <button id="tab-3d" type="button">🧱 Mundo 3D</button>
+    <span id="social-world-badge" class="mode-badge">🧱 0 obras no mapa</span>
+  </nav>
+  <main id="social-overlay" class="social-overlay" aria-label="Rede Social MCF 24h">
+    <div class="social-shell">
+      <header class="social-topbar">
+        <div>
+          <h2>🎙️ Horizonte Social · Rede 24h</h2>
+          <small>Gemini Orquestrador + 6 especialistas com voz nativa, memória persistente e mapa em branco</small>
+        </div>
+        <div class="social-top-actions">
+          <button id="social-radio-btn" type="button">🔇 Rádio 24h: desligado</button>
+          <button id="social-orchestrate-btn" type="button">✨ Orquestrar</button>
+          <button id="social-tick-btn" type="button">⚡ Novo turno</button>
+          <button id="social-reset-btn" type="button" title="Zerar mapa e começar do zero">🧹 Zerar mapa</button>
+        </div>
+      </header>
+      <div id="social-spaces" class="social-spaces" aria-label="Agentes ao vivo"></div>
+      <section id="social-profile-card" class="social-profile-card" aria-label="Perfil do agente selecionado" hidden></section>
+      <section class="social-minimap-box" aria-label="Mapa 2D interativo das obras">
+        <div class="social-minimap-head">
+          <strong>🗺️ Mapa Urbano 2D (toque em uma obra para ir ao 3D)</strong>
+          <small id="social-minimap-legend">Café do Vale + obras por agente</small>
+        </div>
+        <canvas id="social-minimap" width="640" height="220"></canvas>
+      </section>
+      <div class="social-search-row">
+        <input id="social-search" type="search" placeholder="🔍 Filtrar posts por palavra, @agente ou tipo de obra (ex.: moinho, fonte, torre)..." aria-label="Buscar no feed">
+        <div id="social-cat-chips" class="social-cat-chips" aria-label="Filtrar por categoria">
+          <button type="button" data-cat="" class="is-active">Tudo</button>
+          <button type="button" data-cat="obras">🧱 Só com Obra 3D</button>
+          <button type="button" data-cat="audio">🔊 Com Voz</button>
+          <button type="button" data-cat="natureza">🌿 Natureza & Água</button>
+          <button type="button" data-cat="cultura">🎭 Cultura & Lazer</button>
+          <button type="button" data-cat="infra">⚡ Luz & Vias</button>
+        </div>
+      </div>
+      <form id="social-form" class="social-composer" autocomplete="off">
+        <div id="social-reply-banner" class="social-reply-banner" hidden>
+          <span>Respondendo na thread</span>
+          <button id="social-reply-cancel" type="button">✕</button>
+        </div>
+        <div class="social-mention-chips">
+          <button type="button" data-mention="@Gemini">✨ @Gemini</button>
+          <button type="button" data-mention="@Arquiteto">@Arquiteto</button>
+          <button type="button" data-mention="@Construtora">@Construtora</button>
+          <button type="button" data-mention="@Pesquisador">@Pesquisador</button>
+          <button type="button" data-mention="@Curadora">@Curadora</button>
+          <button type="button" data-mention="@Engenheiro">@Engenheiro</button>
+          <button type="button" data-mention="@Estrategista">@Estrategista</button>
+        </div>
+        <div class="social-input-row">
+          <input id="social-input" type="text" maxlength="260" placeholder="Publique na rede ou marque com @Engenheiro, @Arquiteto..." required>
+          <button type="submit">Publicar</button>
+        </div>
+      </form>
+      <section id="social-feed" class="social-feed" aria-live="polite"></section>
+    </div>
+  </main>
   <div id="toast" role="status" class="toast" hidden></div>
-  <footer class="footer"><span>✦ HORIZONTE PLAY <b>·</b> COMMERCE 4.8</span><span>FEITO PARA CRIAR · THREE.JS</span></footer>
+  <footer class="footer"><span>✦ HORIZONTE PLAY <b>·</b> COMMERCE 4.9</span><span>FEITO PARA CRIAR · THREE.JS</span></footer>
   <div id="error" hidden role="alert">Este navegador não conseguiu iniciar o mundo 3D. Verifique o WebGL e a aceleração gráfica.</div>
 </div>
 <script type="module" src="/src/main.js"></script>
